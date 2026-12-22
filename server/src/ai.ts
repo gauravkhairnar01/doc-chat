@@ -45,7 +45,7 @@ async function withRetry<T>(fn: () => Promise<T>, tries = 5): Promise<T> {
       return await fn();
     } catch (e: any) {
       const status = e?.status ?? e?.code;
-      const retryable = status === 429 || status === 500 || /RESOURCE_EXHAUSTED|UNAVAILABLE/.test(String(e?.message));
+      const retryable = status === 429 || status === 500 || /RESOURCE_EXHAUSTED/.test(String(e?.message));
       if (!retryable || i >= tries - 1) throw e;
       await new Promise((r) => setTimeout(r, delay));
       delay *= 2;
