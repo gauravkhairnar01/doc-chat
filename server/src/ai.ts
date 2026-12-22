@@ -45,7 +45,7 @@ async function withRetry<T>(fn: () => Promise<T>, tries = 5): Promise<T> {
       return await fn();
     } catch (e: any) {
       const status = e?.status ?? e?.code;
-      const retryable = status === 429 || status === 503 || status === 500 || /RESOURCE_EXHAUSTED|UNAVAILABLE/.test(String(e?.message));
+      const retryable = status === 429 || status === 500 || /RESOURCE_EXHAUSTED|UNAVAILABLE/.test(String(e?.message));
       if (!retryable || i >= tries - 1) throw e;
       await new Promise((r) => setTimeout(r, delay));
       delay *= 2;
@@ -57,7 +57,8 @@ class GeminiProvider implements AiProvider {
   private ai: GoogleGenAI;
   constructor() {
     if (!config.geminiApiKey) throw new Error('GEMINI_API_KEY is not set');
-    this.ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+    // a hung request should fail fast so we can try another model instead of leaving the user waiting
+    this.ai = new GoogleGenAI({ apiKey: config.geminiApiKey, httpOptions: { timeout: 25_000 } });
   }
 
   async embed(texts: string[], kind: 'document' | 'query') {
@@ -129,7 +130,8 @@ class GeminiProvider implements AiProvider {
       } catch (e: any) {
         lastError = e;
         console.warn(`Model ${model} failed with ${e?.status ?? e?.message}`);
-        if (![404, 429, 503].includes(e?.status)) throw e;
+        const timedOut = /timeout|timed out|aborted/i.test(String(e?.message ?? e?.name));
+        if (![404, 429, 503].includes(e?.status) && !timedOut) throw e;
         if (this.workingModel === model) this.workingModel = null;
       }
     }
