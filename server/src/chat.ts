@@ -126,6 +126,8 @@ chatRouter.post('/', async (req: AuthedRequest, res) => {
       const map = new Map(valid.map((n, i) => [n, i + 1]));
       answer = result.answer.replace(/\[(\d+)\]/g, (m, n) => (map.has(Number(n)) ? `[${map.get(Number(n))}]` : ''));
       cited = valid.map((n) => sources[n - 1]);
+      // some models list citations but forget the inline markers; add them so every answer shows its sources
+      if (!/\[\d+\]/.test(answer)) answer = `${answer.trim()} ${cited.map((_, i) => `[${i + 1}]`).join('')}`;
     }
   }
 
