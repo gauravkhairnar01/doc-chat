@@ -58,7 +58,7 @@ class GeminiProvider implements AiProvider {
   constructor() {
     if (!config.geminiApiKey) throw new Error('GEMINI_API_KEY is not set');
     // a hung request should fail fast so we can try another model instead of leaving the user waiting
-    this.ai = new GoogleGenAI({ apiKey: config.geminiApiKey, httpOptions: { timeout: 25_000 } });
+    this.ai = new GoogleGenAI({ apiKey: config.geminiApiKey, httpOptions: { timeout: 40_000 } });
   }
 
   async embed(texts: string[], kind: 'document' | 'query') {
@@ -90,7 +90,8 @@ class GeminiProvider implements AiProvider {
 
   private async getCandidates(): Promise<string[]> {
     if (this.candidates) return this.candidates;
-    const preferred = [config.chatModel, 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+    // Fast, low-latency models first: answering from given excerpts needs precision, not long reasoning.
+    const preferred = [config.chatModel, 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-3.8-flash'];
     let available: string[] = [];
     try {
       const pager = await this.ai.models.list({ config: { pageSize: 100 } });
@@ -116,22 +117,35 @@ class GeminiProvider implements AiProvider {
     let lastError: unknown;
     for (const model of models.slice(0, 5)) {
       try {
-        const res = await withRetry(
-          () =>
-            this.ai.models.generateContent({
-              model,
-              contents: buildUserPrompt(question, sources),
-              config: { systemInstruction: SYSTEM_PROMPT, responseMimeType: 'application/json', temperature: 0 },
-            }),
-          2,
-        );
+        const call = (withThinkingLimit: boolean) =>
+          this.ai.models.generateContent({
+            model,
+            contents: buildUserPrompt(question, sources),
+            config: {
+              systemInstruction: SYSTEM_PROMPT,
+              responseMimeType: 'application/json',
+              temperature: 0,
+              // keep "thinking" minimal: it adds many seconds and the task is grounded extraction
+              ...(withThinkingLimit
+                ? { thinkingConfig: model.startsWith('gemini-2.5') ? { thinkingBudget: 0 } : ({ thinkingLevel: 'MINIMAL' } as any) }
+                : {}),
+            },
+          });
+        const res = await withRetry(async () => {
+          try {
+            return await call(true);
+          } catch (e: any) {
+            if (e?.status === 400 && /thinking/i.test(String(e?.message))) return call(false); // model doesn't support the setting
+            throw e;
+          }
+        }, 2);
         this.workingModel = model;
         return parseAnswer(res.text ?? '');
       } catch (e: any) {
         lastError = e;
         console.warn(`Model ${model} failed with ${e?.status ?? e?.message}`);
         const timedOut = /timeout|timed out|aborted/i.test(String(e?.message ?? e?.name));
-        if (![404, 429, 503].includes(e?.status) && !timedOut) throw e;
+        if (![404, 429, 503, 504].includes(e?.status) && !timedOut) throw e;
         if (this.workingModel === model) this.workingModel = null;
       }
     }
