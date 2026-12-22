@@ -94,7 +94,14 @@ chatRouter.post('/', async (req: AuthedRequest, res) => {
   const ready = await pool.query(`SELECT 1 FROM documents WHERE user_id = $1 AND is_latest AND status = 'ready' LIMIT 1`, [req.userId]);
   if (!ready.rowCount) return res.status(400).json({ error: 'Upload a document first, then ask questions about it.' });
 
-  const { sources, bestSimilarity, keywordHits } = await retrieve(req.userId!, question);
+  let retrieved;
+  try {
+    retrieved = await retrieve(req.userId!, question);
+  } catch (e) {
+    console.error('retrieval failed', e);
+    return res.status(503).json({ error: 'The AI service is busy right now. Please try again in a minute.' });
+  }
+  const { sources, bestSimilarity, keywordHits } = retrieved;
 
   let found = false;
   let answer = NOT_FOUND;
@@ -104,7 +111,13 @@ chatRouter.post('/', async (req: AuthedRequest, res) => {
   const relevant = sources.length && (bestSimilarity >= config.minSimilarity || keywordHits > 0);
   if (relevant) {
     const promptSources: SourceForPrompt[] = sources.map((s, i) => ({ n: i + 1, filename: s.filename, page: s.page, content: s.content }));
-    const result = await ai().answer(question, promptSources);
+    let result;
+    try {
+      result = await ai().answer(question, promptSources);
+    } catch (e) {
+      console.error('answer failed', e);
+      return res.status(503).json({ error: 'The AI service is busy right now. Please try again in a minute.' });
+    }
     // Gate 2: the model must say it found the answer AND cite real excerpts.
     const valid = [...new Set(result.citations.filter((n) => n >= 1 && n <= sources.length))];
     if (result.found && valid.length && result.answer.trim()) {

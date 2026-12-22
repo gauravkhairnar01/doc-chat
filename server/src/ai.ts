@@ -81,15 +81,39 @@ class GeminiProvider implements AiProvider {
     return out;
   }
 
-  // Model names change over time; try the configured one first, then known stable fallbacks,
-  // and remember the first one the API accepts.
+  // Model names change over time and individual models get overloaded. Build the candidate list from
+  // the models this API key can actually use (ListModels), preferred ones first, and fall through on
+  // "not found", "rate limited" or "overloaded".
+  private candidates: string[] | null = null;
   private workingModel: string | null = null;
-  private candidates = [...new Set([config.chatModel, 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
+
+  private async getCandidates(): Promise<string[]> {
+    if (this.candidates) return this.candidates;
+    const preferred = [config.chatModel, 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+    let available: string[] = [];
+    try {
+      const pager = await this.ai.models.list({ config: { pageSize: 100 } });
+      for await (const m of pager) {
+        const name = (m.name ?? '').replace(/^models\//, '');
+        const canGenerate = !m.supportedActions || m.supportedActions.includes('generateContent');
+        if (canGenerate && /flash/.test(name) && !/tts|image|live|audio|embedding|preview|exp/.test(name)) available.push(name);
+      }
+    } catch (e: any) {
+      console.warn('ListModels failed, using built-in model list:', e?.status ?? e?.message);
+    }
+    const ordered = available.length
+      ? [...preferred.filter((m) => available.includes(m)), ...available.filter((m) => !preferred.includes(m))]
+      : preferred;
+    this.candidates = [...new Set(ordered)];
+    console.log('Chat model candidates:', this.candidates.join(', '));
+    return this.candidates;
+  }
 
   async answer(question: string, sources: SourceForPrompt[]): Promise<AnswerResult> {
-    const models = this.workingModel ? [this.workingModel, ...this.candidates.filter((m) => m !== this.workingModel)] : this.candidates;
+    const all = await this.getCandidates();
+    const models = this.workingModel ? [this.workingModel, ...all.filter((m) => m !== this.workingModel)] : all;
     let lastError: unknown;
-    for (const model of models) {
+    for (const model of models.slice(0, 5)) {
       try {
         const res = await withRetry(
           () =>
@@ -104,7 +128,7 @@ class GeminiProvider implements AiProvider {
         return parseAnswer(res.text ?? '');
       } catch (e: any) {
         lastError = e;
-        // "not found" or "overloaded/rate limited" moves on to the next model; anything else is a real error
+        console.warn(`Model ${model} failed with ${e?.status ?? e?.message}`);
         if (![404, 429, 503].includes(e?.status)) throw e;
         if (this.workingModel === model) this.workingModel = null;
       }
