@@ -4,7 +4,7 @@ Sign up, upload your own documents (PDF, DOCX, TXT, MD, CSV) and ask questions i
 Every answer links to the exact passage (file, version, page) it came from, and if the answer is not in
 your documents the app says so instead of guessing.
 
-**Live demo:** _see the submission email_ · **Stack:** TypeScript · Next.js + Tailwind (UI) · Express (API) ·
+**Live demo:** https://docchat-utzv.onrender.com (free hosting: the first request after idle can take ~1 minute) · **Stack:** TypeScript · Next.js + Tailwind (UI) · Express (API) ·
 PostgreSQL · Google Gemini (embeddings + answers)
 
 ---
@@ -107,6 +107,11 @@ Built with **Claude (Claude Code style workflow)** as a pair programmer. The wor
 - **UI crash on navigation.** An effect written as `useEffect(() => el.scrollIntoView(...))` implicitly returned the
   value of `scrollIntoView()`, which newer Chrome returns as a Promise; React then tried to call it as a cleanup function
   ("h is not a function"). Found with a Playwright end-to-end run and fixed by using a block body.
+
+- **Gemini model names and latency.** The first deploy used a model alias the API rejected (404), then the next
+  choice was overloaded (503) and its long "thinking" hit the API deadline (504). Production logs showed each step. The
+  provider now reads the available models from ListModels, starts with fast models, caps thinking, times out after 40s and
+  falls through to the next model, and the UI shows a clear "service busy" message instead of a generic error.
 
 ## Project structure
 
