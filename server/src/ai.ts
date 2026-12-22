@@ -84,25 +84,29 @@ class GeminiProvider implements AiProvider {
   // Model names change over time; try the configured one first, then known stable fallbacks,
   // and remember the first one the API accepts.
   private workingModel: string | null = null;
-  private candidates = [...new Set([config.chatModel, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
+  private candidates = [...new Set([config.chatModel, 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
 
   async answer(question: string, sources: SourceForPrompt[]): Promise<AnswerResult> {
-    const models = this.workingModel ? [this.workingModel] : this.candidates;
+    const models = this.workingModel ? [this.workingModel, ...this.candidates.filter((m) => m !== this.workingModel)] : this.candidates;
     let lastError: unknown;
     for (const model of models) {
       try {
-        const res = await withRetry(() =>
-          this.ai.models.generateContent({
-            model,
-            contents: buildUserPrompt(question, sources),
-            config: { systemInstruction: SYSTEM_PROMPT, responseMimeType: 'application/json', temperature: 0 },
-          }),
+        const res = await withRetry(
+          () =>
+            this.ai.models.generateContent({
+              model,
+              contents: buildUserPrompt(question, sources),
+              config: { systemInstruction: SYSTEM_PROMPT, responseMimeType: 'application/json', temperature: 0 },
+            }),
+          2,
         );
         this.workingModel = model;
         return parseAnswer(res.text ?? '');
       } catch (e: any) {
         lastError = e;
-        if (e?.status !== 404) throw e; // only "model not found" moves on to the next candidate
+        // "not found" or "overloaded/rate limited" moves on to the next model; anything else is a real error
+        if (![404, 429, 503].includes(e?.status)) throw e;
+        if (this.workingModel === model) this.workingModel = null;
       }
     }
     throw lastError;
