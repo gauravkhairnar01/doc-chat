@@ -1,0 +1,20 @@
+# Local one-command run:  GEMINI_API_KEY=your-key docker compose up --build   ->  http://localhost:8080
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: docchat
+    volumes: [pgdata:/var/lib/postgresql/data]
+  app:
+    build: .
+    depends_on: [db]
+    ports: ["8080:10000"]
+    environment:
+      PORT: 10000
+      DATABASE_URL: postgres://postgres:postgres@db:5432/docchat
+      JWT_SECRET: local-dev-secret
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_PROVIDER: ${AI_PROVIDER:-gemini}
+volumes:
+  pgdata:
