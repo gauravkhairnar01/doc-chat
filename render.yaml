@@ -15,7 +15,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false   # entered once in the Render dashboard, never committed
       - key: GEMINI_CHAT_MODEL
-        value: gemini-flash-latest
+        value: gemini-3.8-flash
       - key: GEMINI_EMBED_MODEL
         value: gemini-embedding-2
 

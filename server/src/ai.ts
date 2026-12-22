@@ -81,15 +81,31 @@ class GeminiProvider implements AiProvider {
     return out;
   }
 
+  // Model names change over time; try the configured one first, then known stable fallbacks,
+  // and remember the first one the API accepts.
+  private workingModel: string | null = null;
+  private candidates = [...new Set([config.chatModel, 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'])];
+
   async answer(question: string, sources: SourceForPrompt[]): Promise<AnswerResult> {
-    const res = await withRetry(() =>
-      this.ai.models.generateContent({
-        model: config.chatModel,
-        contents: buildUserPrompt(question, sources),
-        config: { systemInstruction: SYSTEM_PROMPT, responseMimeType: 'application/json', temperature: 0 },
-      }),
-    );
-    return parseAnswer(res.text ?? '');
+    const models = this.workingModel ? [this.workingModel] : this.candidates;
+    let lastError: unknown;
+    for (const model of models) {
+      try {
+        const res = await withRetry(() =>
+          this.ai.models.generateContent({
+            model,
+            contents: buildUserPrompt(question, sources),
+            config: { systemInstruction: SYSTEM_PROMPT, responseMimeType: 'application/json', temperature: 0 },
+          }),
+        );
+        this.workingModel = model;
+        return parseAnswer(res.text ?? '');
+      } catch (e: any) {
+        lastError = e;
+        if (e?.status !== 404) throw e; // only "model not found" moves on to the next candidate
+      }
+    }
+    throw lastError;
   }
 }
 

@@ -6,7 +6,7 @@ export const config = {
   // AI provider: "gemini" in real use, "fake" for offline tests (deterministic, no network)
   aiProvider: (process.env.AI_PROVIDER || 'gemini') as 'gemini' | 'fake',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
-  chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-flash-latest',
+  chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
   embedModel: process.env.GEMINI_EMBED_MODEL || 'gemini-embedding-2',
   embedDims: Number(process.env.EMBED_DIMS || 768),
   // Where the Next.js server listens when both run in one container
