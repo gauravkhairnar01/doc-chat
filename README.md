@@ -4,7 +4,7 @@ Sign up, upload your own documents (PDF, DOCX, TXT, MD, CSV) and ask questions i
 Every answer links to the exact passage (file, version, page) it came from, and if the answer is not in
 your documents the app says so instead of guessing.
 
-**Live demo:** https://docchat-utzv.onrender.com (free hosting: the first request after idle can take ~1 minute) · **Stack:** TypeScript · Next.js + Tailwind (UI) · Express (API) ·
+**Live demo:** https://docchat-utzv.onrender.com · **Demo video (1 min):** [docs/demo.mp4](docs/demo.mp4) (free hosting: the first request after idle can take ~1 minute) · **Stack:** TypeScript · Next.js + Tailwind (UI) · Express (API) ·
 PostgreSQL · Google Gemini (embeddings + answers)
 
 ---
