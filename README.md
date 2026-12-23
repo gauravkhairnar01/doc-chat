@@ -113,6 +113,11 @@ Built with **Claude (Claude Code style workflow)** as a pair programmer. The wor
   provider now reads the available models from ListModels, starts with fast models, caps thinking, times out after 40s and
   falls through to the next model, and the UI shows a clear "service busy" message instead of a generic error.
 
+- **Batch embeddings collapsed into one.** The code sent all chunks of a document in one embedding request. With the
+  multimodal `gemini-embedding-2`, multiple items in one request produce a single combined embedding, so any document
+  with more than one chunk failed with "Embedding count mismatch". A one-chunk text file had passed; a 2-page PDF in the
+  final run-through exposed it. Chunks are now embedded one per request, five at a time.
+
 ## Project structure
 
 ```

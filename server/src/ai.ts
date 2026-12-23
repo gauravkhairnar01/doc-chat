@@ -45,7 +45,7 @@ async function withRetry<T>(fn: () => Promise<T>, tries = 5): Promise<T> {
       return await fn();
     } catch (e: any) {
       const status = e?.status ?? e?.code;
-      const retryable = status === 429 || status === 500 || /RESOURCE_EXHAUSTED/.test(String(e?.message));
+      const retryable = status === 429 || status === 500 || status === 503 || /RESOURCE_EXHAUSTED/.test(String(e?.message));
       if (!retryable || i >= tries - 1) throw e;
       await new Promise((r) => setTimeout(r, delay));
       delay *= 2;
@@ -62,23 +62,27 @@ class GeminiProvider implements AiProvider {
   }
 
   async embed(texts: string[], kind: 'document' | 'query') {
-    const out: number[][] = [];
     const usesTaskType = /embedding-001/.test(config.embedModel);
-    for (let i = 0; i < texts.length; i += 100) {
-      const batch = texts.slice(i, i + 100);
-      const res = await withRetry(() =>
-        this.ai.models.embedContent({
-          model: config.embedModel,
-          contents: batch,
-          config: {
-            outputDimensionality: config.embedDims,
-            ...(usesTaskType ? { taskType: kind === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT' } : {}),
-          },
-        }),
-      );
-      for (const e of res.embeddings ?? []) out.push(normalize(e.values ?? []));
-    }
-    if (out.length !== texts.length) throw new Error('Embedding count mismatch');
+    const embedConfig = {
+      outputDimensionality: config.embedDims,
+      ...(usesTaskType ? { taskType: kind === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT' } : {}),
+    };
+    // gemini-embedding-2 is multimodal: several items in one request become ONE combined embedding.
+    // So embed each chunk in its own request, a few at a time.
+    const out: number[][] = new Array(texts.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < texts.length) {
+        const i = next++;
+        const res = await withRetry(() =>
+          this.ai.models.embedContent({ model: config.embedModel, contents: texts[i], config: embedConfig }),
+        );
+        const values = res.embeddings?.[0]?.values;
+        if (!values?.length) throw new Error('Empty embedding returned');
+        out[i] = normalize(values);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(5, texts.length) }, worker));
     return out;
   }
 
